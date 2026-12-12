@@ -1,0 +1,119 @@
+x-aws-emulator-playground-common-ulimits: &aws-emulator-playground-common-ulimits
+  nproc: 65535
+  nofile:
+    soft: 65535
+    hard: 65535
+  memlock:
+    soft: -1
+    hard: -1
+
+x-aws-emulator-playground-common-logging: &aws-emulator-playground-common-logging
+  driver: "json-file"
+  options:
+    max-size: "1m"
+    max-file: 3
+
+services:
+
+  aws-emulator:
+    build:
+      context: "container/aws-emulator/image"
+    env_file:
+      - path: ".env.aws-emulator"
+        required: true
+    # Check healthcheck endpoint.
+    # See https://docs.aws.amazon.com/emulator/latest/userguide/cli-reference.html#cli-reference-routes
+    healthcheck:
+      test:
+        - "CMD"
+        - "curl"
+        - "--cacert"
+        - "/home/emulator/.aws/emulator/9297/ca.pem"
+        - "https://127.0.0.1:9297/__admin/health"
+      interval: "10s"
+      timeout: "5s"
+      retries: 3
+      start_period: "3s"
+      start_interval: "0.5s"
+    networks:
+      - "aws-emulator"
+    volumes:
+      - type: "bind"
+        source: "container/aws-emulator/data/.aws/emulator"
+        target: "/home/emulator/.aws/emulator"
+    mem_limit: "2g"
+    mem_reservation: "512m"
+    memswap_limit: "2g"
+    ulimits:
+      <<: *aws-emulator-playground-common-ulimits
+    logging:
+      <<: *aws-emulator-playground-common-logging
+
+  aws-cli:
+    build:
+      context: "container/aws-cli/image"
+    profiles:
+      - "aws-cli"
+    env_file:
+      - path: ".env.aws-client"
+        required: true
+    network_mode: "service:aws-emulator"
+    volumes:
+      - type: "bind"
+        source: "container/aws-emulator/data/.aws/emulator"
+        target: "/home/aws-cli/.aws/emulator"
+        read_only: true
+    depends_on:
+      aws-emulator:
+        condition: "service_started"
+    ulimits:
+      <<: *aws-emulator-playground-common-ulimits
+    logging:
+      <<: *aws-emulator-playground-common-logging
+
+  # Browse aws-emulator via WEB UI.
+  # See:
+  #   * https://github.com/DaviReisVieira/stackport
+  #   * https://github.com/DaviReisVieira/stackport/blob/v0.4.16/examples/docker-compose.aws-emulator.yml
+  stackport:
+    image: "davireis/stackport:0.4.16"
+    ports:
+      - "8080:8080"
+    environment:
+      - AWS_ENDPOINT_URL=https://aws-emulator:9297
+      - AWS_REGION=us-east-1
+    networks:
+      - "aws-emulator"
+      - "stackport"
+    volumes:
+      - type: "bind"
+        source: "container/aws-emulator/data/.aws/emulator"
+        target: "/root/.aws/emulator"
+        read_only: true
+    healthcheck:
+      test:
+        - "CMD"
+        - "python"
+        - "-c"
+        - "import urllib.request; urllib.request.urlopen('http://localhost:8080/api/health')"
+      interval: "10s"
+      timeout: "3s"
+      retries: 3
+    restart: "unless-stopped"
+    depends_on:
+      aws-emulator:
+        condition: "service_healthy"
+        restart: true
+    ulimits:
+      <<: *aws-emulator-playground-common-ulimits
+    logging:
+      <<: *aws-emulator-playground-common-logging
+
+networks:
+  aws-emulator:
+    driver: bridge
+    # Block egress.
+    internal: true
+
+  stackport:
+    driver: bridge
