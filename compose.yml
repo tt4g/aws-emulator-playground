@@ -71,6 +71,28 @@ services:
     logging:
       <<: *aws-emulator-playground-common-logging
 
+  boto3:
+    build:
+      context: "container/boto3/image"
+    profiles:
+      - "boto3"
+    env_file:
+      - path: ".env.aws-client"
+        required: true
+    network_mode: "service:aws-emulator"
+    volumes:
+      - type: "bind"
+        source: "container/aws-emulator/data/.aws/emulator"
+        target: "/home/aws-cli/.aws/emulator"
+        read_only: true
+    depends_on:
+      aws-emulator:
+        condition: "service_started"
+    ulimits:
+      <<: *aws-emulator-playground-common-ulimits
+    logging:
+      <<: *aws-emulator-playground-common-logging
+
   # Browse aws-emulator via WEB UI.
   # See:
   #   * https://github.com/DaviReisVieira/stackport

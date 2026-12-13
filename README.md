@@ -50,6 +50,15 @@ $ aws sts get-caller-identity
 }
 ```
 
+### boto3
+
+Launch a container that creates an S3 bucket "dummy" in aws-emulator
+using boto3.
+
+```shell
+$ docker compose run --rm boto3
+```
+
 ## Down
 
 Down all containers.
